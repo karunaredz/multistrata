@@ -1,89 +1,56 @@
-<!-- README.md is written by hand; edit this file directly. -->
-
-# multistrata
+# multistrata <img src="man/figures/logo.png" align="right" height="139" alt="multistrata logo" />
 
 <!-- badges: start -->
-[![CRAN status](https://www.r-pkg.org/badges/version/multistrata)](https://CRAN.R-project.org/package=multistrata)
+[![Status: submitted to CRAN](https://img.shields.io/badge/CRAN-submitted-orange.svg)](https://github.com/karunaredz/multistrata)
 [![License: GPL-3](https://img.shields.io/badge/license-GPL--3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 <!-- badges: end -->
-<!-- Once a public repository exists, add its R-CMD-check badge here and
-     restore URL / BugReports in DESCRIPTION. The workflow is already in
-     .github/workflows/R-CMD-check.yaml. -->
 
+**Strata boundaries and sample allocation for several variables, solved together.**
 
-**Multivariate optimum stratification and sample allocation, solved jointly.**
+Stratified survey design asks two questions at once: where should the strata boundaries
+fall, and how should the sample be spread across them? multistrata answers both in one
+optimisation. It works with any number of stratification variables and study variables,
+and it respects limits on sample size, cost and precision.
 
-Stratified survey design asks two questions at once: where should the strata
-boundaries fall, and how should the sample be spread across them?
-`multistrata` answers both in a single optimisation, across an arbitrary
-number of stratification variables and study variables, subject to
-sample-size, cost and precision constraints.
-
-Solving the two together broadens the search. A joint optimiser considers the
-output of boundary-first procedures as well as designs those procedures cannot
-reach. It therefore cannot perform worse under the same objective, although the
-two approaches can tie. On the synthetic `pacific_agri` population shipped with
-the package, the sequential benchmark has **81% more** composite variance than
-the returned joint design under the settings below.
+Solving the two questions together can only help. The joint search includes every design
+a boundaries-first method could reach, plus designs it cannot. On the `pacific_agri`
+example below, the usual sequential approach gives about 80% more variance than the joint
+design for the same sample size.
 
 ## Installation
 
-```r
-install.packages("multistrata")
-```
-
-Or from a local source tarball:
+multistrata has been submitted to CRAN. Until it is published there, install it from
+GitHub:
 
 ```r
-install.packages("multistrata_1.0-1.tar.gz", repos = NULL, type = "source")
+# install.packages("remotes")
+remotes::install_github("karunaredz/multistrata")
 ```
 
-## A design in ten lines
+## Example
 
 ```r
 library(multistrata)
 data(pacific_agri)
 
+set.seed(1)
 res <- stratify_multi(
   data       = pacific_agri[, c("land_area", "labour_units")],
   study_vars = pacific_agri[, c("crop_yield", "livestock_value", "expenditure")],
   H_vec      = c(4, 3),            # 4 x 3 = 12 strata
   n_total    = 600,
-  omega      = c(0.4, 0.4, 0.2),   # priority weights on the study variables
+  omega      = c(0.4, 0.4, 0.2),   # priority weights on the three study variables
   n_starts   = 25)
-
 res
 ```
 
-```
-================================================
-  Multivariate Optimum Stratification (multistrata)
-================================================
-  Stratification variables : 2  (land_area, labour_units)
-  Study variables          : 3  (crop_yield, livestock_value, expenditure)
-  Strata per variable      : 4 x 3
-  Total strata             : 12
-  Population size (N)      : 8000
-  Total sample (n)         : 600
-  Constraint type          : n_total
-  Weight mode              : empirical
-  Boundary solver          : COBYLA
-------------------------------------------------
-  Composite variance (Phi) : 0.0060
-  Optimality gap           : 0.00%
-  KKT residual (scaled)    : 5.40e-02  [>= tol_kkt]
-  Converged                : YES
-  Multi-starts used        : 25
-------------------------------------------------
-  Optimal strata boundaries:
-    land_area: [0.1164 | 2.581 | 5.9389 | 12.1828 | 74.5662]
-    labour_units: [0.0500 | 2.2553 | 3.8982 | 13.0665]
-```
+The result gives the boundaries on both stratification variables and the sample size for
+each of the 12 strata. Large holdings, which vary most, are sampled most heavily.
 
-(Produced under `set.seed(1)`; see [Reproducibility](#reproducibility).)
+<p align="center"><img src="man/figures/README-strata.png" width="80%" alt="Scatter plot of land area against labour units, split into 12 strata with their sample sizes" /></p>
 
-How much does solving jointly buy? `benchmark_designs()` puts the joint design
-against the alternatives on the same population:
+`benchmark_designs()` compares the joint design with common alternatives on the same
+population:
 
 ```r
 benchmark_designs(
@@ -93,91 +60,93 @@ benchmark_designs(
   result_joint = res)
 ```
 
-| Design | Composite variance | Relative efficiency | Excess over joint |
-|---|---|---|---|
-| Joint (`multistrata`) | 0.006035 | 1.000 | n/a |
-| Equal allocation | 0.008586 | 1.423 | 42.3% |
-| Proportional allocation | 0.009533 | 1.580 | 58.0% |
-| Sequential (quantile + Neyman) | 0.010927 | 1.811 | 81.1% |
+| Design | Variance relative to the joint design |
+|---|---|
+| Joint (multistrata) | 1.00 |
+| Equal allocation | 1.37 |
+| Proportional allocation | 1.57 |
+| Sequential (quantile boundaries, then Neyman allocation) | 1.82 |
 
-## The interactive application
+The search uses several random starts, so set a seed for a reproducible design. The last
+digits can differ slightly between machines.
 
-The whole workflow is available without writing code:
-
-```r
-run_app()
-```
-
-Eleven tabs cover design, visualisation, benchmarking, precision, sample-size
-search, choice of strata count, the priority-weight trade-off, deployment, a
-downloadable report, and a generated R script that reproduces whatever you
-built. The interface packages (`shiny`, `bslib`, `DT`, `jsonlite`) are in
-`Suggests`; see `vignette("multistrata-intro")` and
-`system.file("shiny", "README.md", package = "multistrata")`.
-
-## What the package does
+## What it does
 
 **Design**
 
 | Function | Purpose |
 |---|---|
-| `stratify_multi()` | Joint boundaries + allocation from data (empirical or parametric weights) |
-| `stratify_multi_density()` | Data-free design from marginal densities alone |
-| `neyman_alloc()` | Exact generalised Neyman (water-filling) allocation |
-| `fit_distributions()` | AIC family selection per stratification variable |
+| `stratify_multi()` | Joint boundaries and allocation from data |
+| `stratify_multi_density()` | A design from the marginal distributions alone, with no data |
+| `neyman_alloc()` | Exact generalised Neyman allocation |
+| `fit_distributions()` | Best-fitting family for each stratification variable, by AIC |
 
 **Design questions**
 
 | Function | Question it answers |
 |---|---|
-| `find_n()` / `find_n_density()` | What is the smallest *n* meeting my CV targets? |
-| `choose_H()` / `choose_H_density()` | How many strata are worth having? |
-| `omega_sweep()` / `omega_sweep_density()` | What does protecting one variable cost the others? |
-| `benchmark_designs()` / `benchmark_density_designs()` | How much does joint optimisation buy? |
+| `find_n()`, `find_n_density()` | What is the smallest sample that meets my CV targets? |
+| `choose_H()`, `choose_H_density()` | How many strata are worth having? |
+| `omega_sweep()`, `omega_sweep_density()` | What does protecting one variable cost the others? |
+| `benchmark_designs()`, `benchmark_density_designs()` | How much does joint optimisation gain? |
 
-**Diagnostics and deployment**
+**Diagnostics and use in the field**
 
 | Function | Purpose |
 |---|---|
 | `design_cv()`, `composite_variance()`, `relative_efficiency()` | Precision of a design |
-| `variance_lower_bound()` | Cauchy-Schwarz allocation bound for the returned boundaries |
-| `plot_strata()`, `plot_strata_rgl()` | Boundary diagrams, 1-D through *n*-D, plus interactive 3-D |
-| `assign_strata()` | Score any frame into the fitted strata |
-| `as_svydesign()` | Export to **survey** / **srvyr** with design weights attached |
+| `variance_lower_bound()` | A bound showing how close the allocation is to the best possible |
+| `plot_strata()`, `plot_strata_rgl()` | Boundary diagrams from one to many dimensions, and an interactive 3-D view |
+| `assign_strata()` | Place the units of any frame into the fitted strata |
+| `as_svydesign()` | Export the design to the survey and srvyr packages, with weights |
 
-**Features.** Empirical or parametric stratum weights; thirteen parametric
-marginal families (`norm`, `lnorm`, `gamma`, `exp`, `weibull`, `beta`, `unif`,
-`chisq`, `t`, `cauchy`, `logis`, `pareto`, `triang`) with automatic AIC
-selection; derivative-free COBYLA or gradient-based SLSQP boundary updates;
-sample-size, cost (with fixed overhead) and coefficient-of-variation
-constraints; multi-start global search with a reported optimality gap and KKT
-residuals.
+**Other features:** empirical or parametric stratum weights; 13 parametric families with
+automatic selection, optionally through [FitVerse](https://github.com/karunaredz/FitVerse);
+derivative-free (COBYLA) or gradient-based (SLSQP) boundary updates; sample-size, cost
+(with fixed overhead) and coefficient-of-variation constraints; and a reported optimality
+gap and KKT residuals for every design.
+
+## Shiny app
+
+```r
+run_app()
+```
+
+The app covers the whole workflow without code: design, plots, benchmarking, sample-size
+search, the number of strata, priority weights, a downloadable report, and an R script
+that reproduces what you built. It needs shiny, bslib, DT and jsonlite.
 
 ## Example populations
 
 | Dataset | Size | Variables |
 |---|---|---|
-| `pacific_agri` | 8,000 × 5 | `land_area`, `labour_units`, `crop_yield`, `livestock_value`, `expenditure` |
-| `health_survey` | 6,000 × 4 | `age`, `bmi`, `systolic_bp`, `cholesterol` |
-| `business_survey` | 5,000 × 4 | `employees`, `assets`, `turnover`, `wage_bill` |
+| `pacific_agri` | 8,000 x 5 | `land_area`, `labour_units`, `crop_yield`, `livestock_value`, `expenditure` |
+| `health_survey` | 6,000 x 4 | `age`, `bmi`, `systolic_bp`, `cholesterol` |
+| `business_survey` | 5,000 x 4 | `employees`, `assets`, `turnover`, `wage_bill` |
 
-All three are synthetic but realistic, generated by
-`data-raw/generate_datasets.R` under a fixed seed so every example in the
-package and the paper is reproducible.
+All three are simulated under a fixed seed, so every example in the package can be
+reproduced.
 
-## Reproducibility
+## Learn more
 
-`stratify_multi()` uses a multi-start scheme with randomly drawn initial
-boundaries, so **set a seed** when you need a reproducible design. The spread
-across starts shrinks quickly as `n_starts` grows, but it is not zero.
+* The vignette: `vignette("multistrata-intro", package = "multistrata")`
+* A full walk-through on the blog:
+  [multistrata: Multivariate Optimum Stratification and Sample Allocation for Surveys](https://karunaredz.github.io/blog/posts/multistrata-1.0-1/)
+* multistrata extends the univariate method of Reddy, K. G. and Khan, M. G. M. (2020),
+  *Australian & New Zealand Journal of Statistics*, 62(3), 383-405,
+  [doi:10.1111/anzs.12301](https://doi.org/10.1111/anzs.12301). A methods paper on the
+  multivariate case is in preparation.
 
-## Related packages
+## Part of strataVerse
 
-- [**stratifyR**](https://CRAN.R-project.org/package=stratifyR), optimum
-  stratification for a *single* stratification variable.
-- [**FitVerse**](https://CRAN.R-project.org/package=FitVerse), parametric
-  distribution fitting; used as an optional alternative engine for
-  `distributions = "auto"`.
+| | Package | What it does |
+|---|---|---|
+| <img src="https://raw.githubusercontent.com/karunaredz/multistrata/main/man/figures/logo.png" height="60" alt="" /> | **multistrata** | Boundaries and allocation for several variables at once |
+| <img src="https://raw.githubusercontent.com/karunaredz/stratifyR/main/man/figures/logo.png" height="60" alt="" /> | [stratifyR](https://github.com/karunaredz/stratifyR) | Optimum stratification of one variable |
+| <img src="https://raw.githubusercontent.com/karunaredz/FitVerse/main/man/figures/logo.png" height="60" alt="" /> | [FitVerse](https://github.com/karunaredz/FitVerse) | Fitting and ranking 52 distribution families |
+| <img src="https://raw.githubusercontent.com/karunaredz/clusta/main/man/figures/logo.png" height="60" alt="" /> | [clusta](https://github.com/karunaredz/clusta) | Dynamic-programming clustering, including S-MPDP |
+
+See [strataVerse](https://github.com/karunaredz/strataVerse) for the collection.
 
 ## Citation
 
@@ -185,10 +154,12 @@ across starts shrinks quickly as `n_starts` grows, but it is not zero.
 citation("multistrata")
 ```
 
-Reddy, K. G. and Khan, M. G. M. (2026). Simultaneous Multivariate Optimum
-Stratification and Sample Allocation under Survey Design Constraints.
-*Journal of Survey Statistics and Methodology*. Forthcoming.
+## Authors
 
-## License
+Karuna G. Reddy ([ORCID](https://orcid.org/0000-0002-9467-4668)) and M. G. M. Khan.
+Bug reports and suggestions are welcome on the
+[issue tracker](https://github.com/karunaredz/multistrata/issues).
+
+## Licence
 
 GPL-3
